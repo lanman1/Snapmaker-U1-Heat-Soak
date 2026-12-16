@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.0-dev — 2026-12-15
+
+- Automatic OEM Top Cover detection and recirculation preference.
+- FAN_MODE=AUTO/OEM/CAVITY/BOTH/OFF; independent OEM_FAN speed.
+- Runtime cover-disconnect handling and firmware-compatibility documentation.
+- Preserve nonblocking cancellation and no automatic print resume.
+- Experimental: U1 hardware validation pending.
+
 ## v0.4.1 (experimental)
 
 - Arm a separate one-shot Klipper timer before applying heat; keep native firmware heater protections.
