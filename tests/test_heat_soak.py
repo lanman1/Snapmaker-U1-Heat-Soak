@@ -39,6 +39,8 @@ class MockPrinter:
         self.trace = []
         self.idle_timeout = 300.0
         self.fail_fan = False
+        self.purifier_on = False
+        self.purifier_mode = 0
         self.bed = self.printer["heater_bed"]
         self.cavity = self.printer["temperature_sensor cavity"]
 
@@ -62,9 +64,12 @@ class MockPrinter:
                 if self.fail_fan:
                     raise RuntimeError("mock fan command failed")
                 self.printer["fan_generic cavity_fan"]["speed"] = float(args["SPEED"])
+            elif command == "SET_PURIFIER_MODE":
+                self.purifier_mode = int(args["MODE"])
+                self.printer["purifier"]["mode"] = self.purifier_mode
             elif command == "M140":
                 self.bed["target"] = float(tokens[0][1:])
-            elif command == "_HEAT_SOAK_FINISH":
+            elif command in ("_HEAT_SOAK_FINISH", "_HEAT_SOAK_FANS_START", "_HEAT_SOAK_FANS_STOP", "_HEAT_SOAK_FAN_FALLBACK"):
                 self.run(command, **args)
             elif command != "RESPOND":
                 raise AssertionError(f"Unexpected command: {command}")
@@ -231,6 +236,64 @@ class HeatSoakTests(unittest.TestCase):
         p.run("HEAT_SOAK_STATUS")
         self.assertIn("timed soak", p.trace[-1])
         self.assertIn("~60 s", p.trace[-1])
+
+    def test_auto_prefers_oem_when_detected(self):
+        p = self.p
+        p.printer["purifier"] = {"power_detected": True, "inner_fan": {"speed": 0}, "mode": 0}
+        p.start()
+        self.assertEqual(p.state["effective_mode"], "OEM")
+        self.assertEqual(p.purifier_mode, 3)
+        self.assertEqual(p.printer["fan_generic cavity_fan"]["speed"], 0)
+        p.run("CANCEL_HEAT_SOAK")
+        self.assertEqual(p.purifier_mode, 0)
+
+    def test_explicit_oem_without_cover_rejected(self):
+        with self.assertRaises(ValueError):
+            self.p.start(FAN_MODE="OEM")
+        self.assertEqual(self.p.trace, [])
+
+    def test_both_uses_both_fans(self):
+        p = self.p
+        p.printer["purifier"] = {"power_detected": True, "inner_fan": {"speed": 0}, "mode": 0}
+        p.start(FAN_MODE="BOTH", FAN="0.3", OEM_FAN="0.6")
+        self.assertEqual(p.state["effective_mode"], "BOTH")
+        self.assertEqual(p.printer["fan_generic cavity_fan"]["speed"], 0.3)
+        self.assertEqual(p.purifier_mode, 3)
+        p.run("CANCEL_HEAT_SOAK")
+        self.assertEqual(p.printer["fan_generic cavity_fan"]["speed"], 0)
+        self.assertEqual(p.purifier_mode, 0)
+
+    def test_auto_disconnect_fallback_and_stabilization_reset(self):
+        p = self.p
+        p.printer["purifier"] = {"power_detected": True, "inner_fan": {"speed": 0}, "mode": 0}
+        p.start(CHAMBER="35", STABILIZE="2", MAX_TIME="15")
+        p.bed["temperature"] = 60
+        p.tick()
+        p.cavity["temperature"] = 36
+        p.tick()
+        self.assertEqual(p.state["ticks_left"], 59)
+        p.printer["purifier"]["power_detected"] = False
+        p.tick()
+        self.assertEqual(p.state["effective_mode"], "CAVITY")
+        self.assertEqual(p.state["ticks_left"], 60)
+        self.assertEqual(p.printer["fan_generic cavity_fan"]["speed"], 0.4)
+
+    def test_explicit_oem_disconnect_aborts(self):
+        p = self.p
+        p.printer["purifier"] = {"power_detected": True, "inner_fan": {"speed": 0}, "mode": 0}
+        p.start(FAN_MODE="OEM")
+        p.printer["purifier"]["power_detected"] = False
+        p.tick()
+        self.assertEqual(p.state["last_reason"], "cover_disconnected")
+        self.assertEqual(p.bed["target"], 0)
+
+    def test_off_does_not_change_fans(self):
+        p = self.p
+        p.start(FAN_MODE="OFF")
+        self.assertEqual(p.state["effective_mode"], "OFF")
+        self.assertFalse(any(x.startswith("SET_FAN_SPEED") or x.startswith("SET_PURIFIER_MODE") for x in p.trace))
+        p.run("CANCEL_HEAT_SOAK")
+        self.assertFalse(any(x.startswith("SET_FAN_SPEED") or x.startswith("SET_PURIFIER_MODE") for x in p.trace))
 
 
 if __name__ == "__main__":
