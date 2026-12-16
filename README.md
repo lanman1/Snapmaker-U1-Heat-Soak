@@ -1,6 +1,6 @@
 # Snapmaker U1 Heat Soak
 
-**v0.4.0 — Experimental. Not hardware-tested.** Klipper macro for ABS/ASA using the U1's **cavity/curtain fan** (`cavity_fan`), plus optional chamber-temperature soaking and a **print wait gate**.
+**v0.4.0 — Experimental.** Klipper macro for ABS/ASA using the U1's **cavity/curtain fan** (`cavity_fan`), plus optional chamber-temperature soaking and a **print wait gate**.
 
 ## Install
 
@@ -17,7 +17,7 @@ HEAT_SOAK BED=100 MINUTES=20 MAX_TIME=60 FAN=0.4
 
 HEAT_SOAK_STATUS
 
-# Cancel and shut off bed and fan (a waiting print stays paused)
+# Cancel an active soak and shut off bed and fan (a waiting print stays paused)
 CANCEL_HEAT_SOAK
 
 # Cancel, keep current bed target (waiting print stays paused)
@@ -26,21 +26,17 @@ CANCEL_HEAT_SOAK KEEP_BED=1
 
 Set `CHAMBER=0` (default) for timed mode; use `CHAMBER=20..50` for chamber mode. The optional `STABILIZE` parameter (default 10) requires a continuous period at or above the chamber threshold after the bed heats; it resets if the chamber drops below target. `MAX_TIME` is a hard macro deadline including bed warmup and soaking, default 60 minutes. This is a software macro timer, not independent thermal protection. The printer's native heater protections remain essential. A zero-minute stabilization accepts chamber target on the next two-second monitoring check.
 
-## Submitting a print while soaking
+## Hardware test status (v0.4.0)
 
-**Experimental pause/resume integration requiring validation on the U1.** In Snapmaker Orca's printer-profile **Machine start G-code**, make the following the **FIRST executable line**, before bed/heater commands, homing, tool changes, or purge:
+One Snapmaker U1 owner reported a successful manual chamber-target soak in [issue #1](https://github.com/lanman1/Snapmaker-U1-Heat-Soak/issues/1). The automatic print-wait feature did not work on that setup: submitting a print reset the bed setpoint to zero, canceled the soak, and left the job paused. The firmware, slicer, and macro revisions used in that test were not confirmed.
 
-```gcode
-HEAT_SOAK_PRINT_GATE
-```
+**Recommended workflow:** Leave `HEAT_SOAK_PRINT_GATE` out of Machine start G-code. Run `HEAT_SOAK` manually, wait for it to finish, then start the print normally. Keep the standard Snapmaker start G-code and heater protections in place. Treat automatic print waiting as experimental.
 
-Then preserve all the existing Snapmaker U1 start G-code *after* this line. Do not replace the U1's standard print-start sequence. In theory, Klipper's `PAUSE` prevents virtual-SD print execution from continuing while the manual soak runs. Once it completes successfully, a delayed handler issues `RESUME` only if the printer still reports a paused job. **However, the U1's OEM pause/resume macros and slicer submission path may differ. This has not been tested.** If the U1 does not actually pause before executing subsequent slicer startup commands, **do not use the print gate**.
-
-If no heat soak is active, the gate does nothing and normal printing proceeds.
+**After the soak:** A successful soak leaves the bed target in place and restores the printer’s normal idle timeout. `CANCEL_HEAT_SOAK` only acts on an active soak. If you’re not starting a print and want the bed off immediately, use the printer’s normal heater controls.
 
 ### Cancellation and failure during a waiting print
 
-- `CANCEL_HEAT_SOAK` turns off the bed and cavity fan and disables automatic resume. Any waiting print **remains held**.
+- During an active soak, `CANCEL_HEAT_SOAK` turns off the bed and cavity fan and disables automatic resume. Any waiting print **remains held**.
 - `CANCEL_HEAT_SOAK KEEP_BED=1` preserves bed target but **does not** release the print.
 - Changing the bed target by more than 0.5°C automatically cancels the soak on the next scheduled check and preserves the newly selected target.
 - Missing the `MAX_TIME` deadline cancels the soak, turns off bed and fan, and leaves waiting print paused.
@@ -53,14 +49,12 @@ If no heat soak is active, the gate does nothing and normal printing proceeds.
 
 1. Install and reload the macro.
 2. Run `HEAT_SOAK BED=60 MINUTES=3 FAN=0.2 MAX_TIME=15` and verify fan direction and sensor status.
-3. Submit a **small dummy print** with `HEAT_SOAK_PRINT_GATE` as the first line of machine start G-code and verify that *no* later start commands execute before soak completes.
-4. Verify it resumes only at successful completion. Repeat and test cancellation; confirm cancellation does **not** restart the job.
-5. Test a chamber target (for example `CHAMBER=30 STABILIZE=2 MAX_TIME=20`) while physically supervising.
-6. Confirm slicer bed temperature commands after gate release do not inadvertently reset printing parameters. Snapmaker OEM behavior can differ from stock Klipper.
+3. Test a chamber target (for example `CHAMBER=30 STABILIZE=2 MAX_TIME=20`) while physically supervising.
+
 
 ## Known limitations
 
-- Not validated on actual hardware. Printing from non-virtual-SD streams may not follow `PAUSE` semantics.
+- Printing from non-virtual-SD streams may not follow `PAUSE` semantics.
 - Automatic release assumes `printer.pause_resume.is_paused` and `printer.print_stats.state` are compatible with the U1's firmware.
 - The macro does **not** implement a true queued-job system; it only gates a single submitted job.
 - The bed remains heated after successful soak, and the cavity fan stops. Fan may cool the chamber depending on airflow.
