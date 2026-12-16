@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.1 (experimental)
+
+- Arm a separate one-shot Klipper timer before applying heat; keep native firmware heater protections.
+- Check required printer objects and reject invalid or insufficient time settings before changing printer state.
+- On cancel/timeout paths that turn off the bed, issue heater-off before fan cleanup.
+- Show named phases, approximate soak/stabilization time, and the last outcome in `HEAT_SOAK_STATUS`.
+- Remove automatic pause/resume. Keep the old command names for compatibility; remove the gate line from slicer start G-code and submit prints manually after the soak.
+- Add host-only regression tests and supervised U1 acceptance checks. No v0.4.1 hardware validation yet.
+
 ## v0.4.0 — 2026-10-11
 
 - Add optional chamber target (`CHAMBER`) and continuous stabilization period (`STABILIZE`).
